@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeCircle — Online Python IDE</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <!-- Pyodide WebAssembly Python Runtime -->
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            ide: {
+              bg: '#0E1525',
+              surface: '#1C2333',
+              panel: '#141B2D',
+              border: '#2B3245',
+              hover: '#252C41',
+              accent: '#0079F2',
+              accentHover: '#1A8CFF',
+              green: '#2ECC71',
+              text: '#F5F9FC',
+              muted: '#9DA7B3',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0E1525;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2B3245;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3E4863;
+    }
+
+    /* Synchronized line numbers & textarea */
+    .editor-textarea {
+      tab-size: 4;
+      -moz-tab-size: 4;
+      line-height: 1.625rem;
+    }
+    .line-numbers {
+      line-height: 1.625rem;
+      user-select: none;
+    }
+
+    /* Subtle pulse for status dot */
+    @keyframes statusPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .animate-status-pulse {
+      animation: statusPulse 1.5s ease-in-out infinite;
+    }
+
+    /* Toast slide-in */
+    @keyframes toastIn {
+      from { transform: translateY(16px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .toast-enter {
+      animation: toastIn 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-ide-bg text-ide-text font-sans h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- LOGIN / REGISTER GATE OVERLAY -->
+  <div id="auth-overlay" class="fixed inset-0 z-[100] bg-ide-bg flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md bg-ide-surface border border-ide-border rounded-2xl shadow-2xl p-6 sm:p-8">
+      <!-- Brand Header -->
+      <div class="flex flex-col items-center text-center mb-6">
+        <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/25 mb-3">
+          <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" stroke-opacity="0.45" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 9L6.5 12l3 3M14.5 9l3 3-3 3" />
+          </svg>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight bg-gradient-to-r from-white to-blue-200 bg-clip-text text-transparent">
+          Welcome to CodeCircle
+        </h1>
+        <p class="text-xs text-ide-muted mt-1">Sign in to access your Python IDE workspace</p>
+      </div>
+
+      <!-- Tabs: Login / Register -->
+      <div class="grid grid-cols-2 bg-ide-bg border border-ide-border rounded-lg p-1 mb-5">
+        <button id="auth-tab-login" type="button"
+          class="py-1.5 rounded-md text-xs font-semibold transition bg-ide-accent text-white shadow">
+          Log In
+        </button>
+        <button id="auth-tab-register" type="button"
+          class="py-1.5 rounded-md text-xs font-semibold transition text-ide-muted hover:text-white">
+          Sign Up
+        </button>
+      </div>
+
+      <!-- Error / Info Banner -->
+      <div id="auth-message" class="hidden mb-4 px-3 py-2 rounded-lg text-xs border"></div>
+
+      <!-- Auth Form -->
+      <form id="auth-form" class="space-y-4">
+        <div id="auth-username-group" class="hidden">
+          <label for="auth-username" class="block text-xs font-medium text-ide-muted mb-1">Username</label>
+          <input id="auth-username" type="text" placeholder="e.g. aarav_dev"
+            class="w-full bg-ide-bg border border-ide-border rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500" />
+        </div>
+        <div>
+          <label for="auth-email" class="block text-xs font-medium text-ide-muted mb-1">Email Address</label>
+          <input id="auth-email" type="email" required placeholder="you@example.com"
+            class="w-full bg-ide-bg border border-ide-border rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500" />
+        </div>
+        <div>
+          <label for="auth-password" class="block text-xs font-medium text-ide-muted mb-1">Password</label>
+          <input id="auth-password" type="password" required minlength="4" placeholder="••••••••"
+            class="w-full bg-ide-bg border border-ide-border rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500" />
+        </div>
+        <button id="auth-submit-btn" type="submit"
+          class="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 transition active:scale-[0.98]">
+          Log In to CodeCircle
+        </button>
+      </form>
+
+      <p class="mt-5 text-[11px] text-center text-slate-400">
+        Connects to <code class="text-blue-300">backend.py</code> (Flask + MySQL) at <code class="text-slate-300">localhost:5000</code>.
+      </p>
+    </div>
+  </div>
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="h-14 bg-ide-surface border-b border-ide-border px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-20">
+    <!-- Left: Brand + Mobile Sidebar Toggle -->
+    <div class="flex items-center gap-2.5">
+      <button id="toggle-sidebar-btn" title="Toggle Explorer" class="lg:hidden p-2 rounded-lg hover:bg-ide-hover text-ide-muted hover:text-white transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+      <div class="flex items-center gap-2">
+        <!-- CodeCircle Logo SVG -->
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" stroke-opacity="0.45" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 9L6.5 12l3 3M14.5 9l3 3-3 3" />
+          </svg>
+        </div>
+        <span class="font-bold text-base sm:text-lg tracking-tight bg-gradient-to-r from-white to-blue-200 bg-clip-text text-transparent">
+          CodeCircle
+        </span>
+      </div>
+      <span class="hidden md:inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-ide-bg border border-ide-border text-ide-muted">
+        Python 3 (Pyodide)
+      </span>
+    </div>
+
+    <!-- Center: Run Button -->
+    <div class="flex items-center">
+      <button id="run-btn" disabled
+        class="flex items-center gap-2 px-4 sm:px-5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800/50 disabled:text-emerald-200/50 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 transition active:scale-95">
+        <svg id="run-icon" class="w-4 h-4 fill-current" viewBox="0 0 20 20">
+          <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" />
+        </svg>
+        <span id="run-label">Loading Python…</span>
+      </button>
+    </div>
+
+    <!-- Right: Action Buttons -->
+    <div class="flex items-center gap-1.5 sm:gap-2">
+      <!-- Hidden File Input for Upload -->
+      <input type="file" id="file-upload-input" accept=".py,.txt" multiple class="hidden" />
+      <button id="upload-btn" title="Upload .py file"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-ide-bg hover:bg-ide-hover border border-ide-border text-xs sm:text-sm font-medium text-ide-text transition">
+        <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+        </svg>
+        <span class="hidden sm:inline">Upload</span>
+      </button>
+
+      <button id="download-btn" title="Download active file"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-ide-bg hover:bg-ide-hover border border-ide-border text-xs sm:text-sm font-medium text-ide-text transition">
+        <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+        </svg>
+        <span class="hidden sm:inline">Export</span>
+      </button>
+
+      <button id="share-btn" title="Share Circle"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-ide-accent hover:bg-ide-accentHover text-white text-xs sm:text-sm font-medium shadow-md shadow-blue-900/30 transition active:scale-95">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+        </svg>
+        <span class="hidden md:inline">Share Circle</span>
+      </button>
+
+      <button id="feed-btn" title="Community Feed"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-ide-bg hover:bg-ide-hover border border-ide-border text-xs sm:text-sm font-medium text-amber-300 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span class="hidden sm:inline">Feed</span>
+      </button>
+
+      <!-- Logged-in User Badge & Logout -->
+      <div id="user-menu" class="hidden items-center gap-2 pl-2 border-l border-ide-border">
+        <span id="user-display-name" class="hidden md:inline text-xs font-medium text-blue-200 max-w-[100px] truncate"></span>
+        <button id="logout-btn" title="Log Out"
+          class="px-2.5 py-1.5 rounded-lg bg-ide-bg hover:bg-red-500/20 border border-ide-border hover:border-red-500/40 text-xs font-medium text-ide-muted hover:text-red-300 transition">
+          Logout
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- LEFT SIDEBAR: File Explorer & Snippets -->
+    <aside id="sidebar"
+      class="w-64 bg-ide-panel border-r border-ide-border flex flex-col shrink-0 z-10 transition-transform duration-200 absolute lg:static inset-y-0 left-0 -translate-x-full lg:translate-x-0">
+      <!-- Files Section Header -->
+      <div class="px-3 py-2.5 flex items-center justify-between border-b border-ide-border/60">
+        <span class="text-xs font-semibold uppercase tracking-wider text-ide-muted">Files</span>
+        <button id="new-file-btn" title="New Python File"
+          class="flex items-center gap-1 px-2 py-1 rounded-md bg-ide-bg hover:bg-ide-hover border border-ide-border text-[11px] font-medium text-ide-muted hover:text-white transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>New</span>
+        </button>
+      </div>
+
+      <!-- Drag & Drop Zone + File List -->
+      <div id="file-dropzone" class="flex-1 flex flex-col overflow-hidden relative transition-colors">
+        <ul id="file-list" class="flex-1 overflow-y-auto p-2 space-y-1">
+          <!-- Populated dynamically by JS -->
+        </ul>
+        <div class="px-3 py-2 text-[10px] text-slate-500 text-center border-t border-ide-border/40 border-dashed">
+          Drag &amp; drop <span class="text-slate-400 font-mono">.py</span> files here
+        </div>
+      </div>
+
+      <!-- Saved Account Programs (Max 5) -->
+      <div class="border-t border-ide-border p-3 bg-ide-panel/80">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-ide-muted">Saved Programs</span>
+          <span id="saved-count-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-ide-bg border border-ide-border text-blue-300">0/5</span>
+        </div>
+        <ul id="saved-programs-list" class="space-y-1 max-h-32 overflow-y-auto text-xs">
+          <li class="text-[11px] text-slate-500 italic">Run a file to save it here.</li>
+        </ul>
+      </div>
+
+      <!-- Quick Snippets Section -->
+      <div class="border-t border-ide-border p-3 bg-ide-surface/40">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-ide-muted mb-2 flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          Quick Snippets
+        </div>
+        <div class="space-y-1.5">
+          <button data-snippet="fibonacci"
+            class="snippet-btn w-full text-left px-2.5 py-1.5 rounded-lg bg-ide-bg hover:bg-ide-hover border border-ide-border/60 text-xs text-ide-text transition flex items-center justify-between">
+            <span>Fibonacci Sequence</span>
+            <span class="text-[10px] text-ide-muted">.py</span>
+          </button>
+          <button data-snippet="calculator"
+            class="snippet-btn w-full text-left px-2.5 py-1.5 rounded-lg bg-ide-bg hover:bg-ide-hover border border-ide-border/60 text-xs text-ide-text transition flex items-center justify-between">
+            <span>Interactive Calculator</span>
+            <span class="text-[10px] text-ide-muted">input()</span>
+          </button>
+          <button data-snippet="sorting"
+            class="snippet-btn w-full text-left px-2.5 py-1.5 rounded-lg bg-ide-bg hover:bg-ide-hover border border-ide-border/60 text-xs text-ide-text transition flex items-center justify-between">
+            <span>Data Sorting Demo</span>
+            <span class="text-[10px] text-ide-muted">.py</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="hidden fixed inset-0 bg-black/50 z-[5] lg:hidden"></div>
+
+    <!-- CENTER + RIGHT SPLIT AREA -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden min-w-0">
+
+      <!-- CENTER PANE: CODE EDITOR -->
+      <section class="flex-1 flex flex-col min-h-0 min-w-0 border-b lg:border-b-0 lg:border-r border-ide-border bg-ide-bg">
+        <!-- Active File Tab Header -->
+        <div class="h-10 bg-ide-surface border-b border-ide-border flex items-center justify-between px-3 shrink-0">
+          <div class="flex items-center gap-2 bg-ide-bg border border-b-0 border-ide-border px-3 py-1.5 rounded-t-lg translate-y-[1px]">
+            <svg class="w-3.5 h-3.5 text-yellow-400 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2c-1.7 0-3 .7-3 2v2h6v1H7c-1.7 0-3 1.3-3 3v4c0 1.7 1.3 3 3 3h2v-2c0-1.7 1.3-3 3-3h4c1.1 0 2-.9 2-2V5c0-1.7-1.3-3-3-3h-3zm-1 2a1 1 0 110 2 1 1 0 010-2zm6 5v2c0 1.7-1.3 3-3 3h-4c-1.1 0-2 .9-2 2v3c0 1.7 1.3 3 3 3h3c1.7 0 3-1.3 3-3v-2h-6v-1h8c1.7 0 3-1.3 3-3v-4c0-1.7-1.3-3-3-3h-2zm-3 10a1 1 0 110 2 1 1 0 010-2z"/>
+            </svg>
+            <span id="active-tab-name" class="text-xs font-mono font-medium text-ide-text">main.py</span>
+          </div>
+          <div class="text-[11px] text-ide-muted font-mono hidden sm:block">
+            <span id="cursor-info">Ln 1, Col 1</span>
+          </div>
+        </div>
+
+        <!-- Editor Body -->
+        <div class="flex-1 flex overflow-hidden relative bg-[#0B101D]">
+          <!-- Line Numbers -->
+          <div id="line-numbers"
+            class="line-numbers w-12 py-3 pr-3 text-right font-mono text-xs text-slate-500 bg-ide-bg border-r border-ide-border/60 overflow-hidden shrink-0">
+            1
+          </div>
+          <!-- Textarea Code Editor -->
+          <textarea id="code-editor" spellcheck="false" autocomplete="off" autocapitalize="off"
+            placeholder="# Write your Python code here..."
+            class="editor-textarea flex-1 w-full h-full bg-transparent text-slate-100 font-mono text-sm py-3 px-4 resize-none outline-none overflow-auto select-text whitespace-pre"></textarea>
+        </div>
+      </section>
+
+      <!-- RIGHT / BOTTOM PANE: INTERACTIVE CONSOLE -->
+      <section class="h-[40%] lg:h-auto lg:w-[40%] xl:w-[38%] flex flex-col bg-ide-panel shrink-0 min-h-0">
+        <!-- Console Header -->
+        <div class="h-10 bg-ide-surface border-b border-ide-border px-3 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-ide-muted">Console</span>
+            <div class="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-ide-bg border border-ide-border text-[11px] font-medium">
+              <span id="status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-status-pulse"></span>
+              <span id="status-text" class="text-ide-muted">Loading Python...</span>
+            </div>
+          </div>
+          <button id="clear-console-btn" title="Clear Console"
+            class="text-xs text-ide-muted hover:text-white px-2 py-1 rounded hover:bg-ide-hover transition">
+            Clear
+          </button>
+        </div>
+
+        <!-- Console Output Log -->
+        <div id="console-output"
+          class="flex-1 overflow-y-auto p-3.5 font-mono text-xs sm:text-sm space-y-1 select-text bg-[#0A0F1A]">
+          <div class="text-slate-400 italic">Initializing Pyodide WebAssembly Python runtime…</div>
+        </div>
+
+        <!-- Inline Input Bar (for stdin prompts or quick info) -->
+        <div class="border-t border-ide-border bg-ide-surface px-3 py-2 flex items-center gap-2 shrink-0">
+          <span class="text-emerald-400 font-mono text-sm font-bold">&gt;</span>
+          <input id="console-input" type="text" disabled placeholder="Run code to interact (input() supported)…"
+            class="flex-1 bg-ide-bg border border-ide-border rounded-md px-2.5 py-1.5 text-xs font-mono text-white placeholder-slate-500 outline-none focus:border-blue-500 disabled:opacity-50" />
+          <button id="console-send-btn" disabled
+            class="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 disabled:text-slate-400 text-white text-xs font-medium transition">
+            Send
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- NEW FILE MODAL -->
+  <div id="new-file-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div class="bg-ide-surface border border-ide-border rounded-xl shadow-2xl w-full max-w-sm p-5">
+      <h3 class="text-base font-semibold text-white mb-1">Create New File</h3>
+      <p class="text-xs text-ide-muted mb-4">Enter a filename (e.g., <code class="text-blue-300">script.py</code>)</p>
+      <input id="new-file-name-input" type="text" placeholder="my_script.py"
+        class="w-full bg-ide-bg border border-ide-border rounded-lg px-3 py-2 text-sm font-mono text-white outline-none focus:border-blue-500 mb-4" />
+      <div class="flex justify-end gap-2">
+        <button id="cancel-new-file" class="px-3.5 py-1.5 rounded-lg text-sm text-ide-muted hover:text-white hover:bg-ide-hover transition">Cancel</button>
+        <button id="confirm-new-file" class="px-4 py-1.5 rounded-lg text-sm font-medium bg-ide-accent hover:bg-ide-accentHover text-white transition">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RENAME FILE MODAL -->
+  <div id="rename-file-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div class="bg-ide-surface border border-ide-border rounded-xl shadow-2xl w-full max-w-sm p-5">
+      <h3 class="text-base font-semibold text-white mb-1">Rename File</h3>
+      <p class="text-xs text-ide-muted mb-4">Rename <code id="rename-old-name" class="text-blue-300">main.py</code> to:</p>
+      <input id="rename-file-name-input" type="text" placeholder="new_name.py"
+        class="w-full bg-ide-bg border border-ide-border rounded-lg px-3 py-2 text-sm font-mono text-white outline-none focus:border-blue-500 mb-4" />
+      <div class="flex justify-end gap-2">
+        <button id="cancel-rename-file" class="px-3.5 py-1.5 rounded-lg text-sm text-ide-muted hover:text-white hover:bg-ide-hover transition">Cancel</button>
+        <button id="confirm-rename-file" class="px-4 py-1.5 rounded-lg text-sm font-medium bg-ide-accent hover:bg-ide-accentHover text-white transition">Rename</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHARE CIRCLE MODAL -->
+  <div id="share-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div class="bg-ide-surface border border-ide-border rounded-xl shadow-2xl w-full max-w-md p-5">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded-lg bg-blue-600/20 text-blue-400 flex items-center justify-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+            </svg>
+          </div>
+          <h3 class="text-base font-semibold text-white">Share Circle</h3>
+        </div>
+        <button id="close-share-modal" class="text-ide-muted hover:text-white p-1 rounded-lg hover:bg-ide-hover">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <p class="text-xs text-ide-muted mb-3">
+        Share your active file (<span id="share-filename" class="text-blue-300 font-mono">main.py</span>) with peers and friends in your CodeCircle.
+      </p>
+      <div class="flex items-center gap-2 mb-4">
+        <input id="share-link-input" type="text" readonly
+          class="flex-1 bg-ide-bg border border-ide-border rounded-lg px-3 py-2 text-xs font-mono text-slate-300 outline-none" />
+        <button id="copy-share-link-btn"
+          class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shrink-0">
+          Copy Link
+        </button>
+      </div>
+      <p class="text-[11px] text-slate-400">
+        Tip: You can also click <strong>Export</strong> in the top bar to download your <code class="text-slate-300">.py</code> file directly.
+      </p>
+    </div>
+  </div>
+
+  <!-- COMMUNITY FEED MODAL -->
+  <div id="feed-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div class="bg-ide-surface border border-ide-border rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+      <!-- Header -->
+      <div class="px-5 py-4 border-b border-ide-border flex items-center justify-between gap-3 shrink-0">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <span>Community Feed</span>
+            <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Social</span>
+          </h3>
+          <p class="text-xs text-ide-muted">Discover, like, and remix Python projects shared by other CodeCircle users.</p>
+        </div>
+        <button id="close-feed-modal" class="text-ide-muted hover:text-white p-1.5 rounded-lg hover:bg-ide-hover transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Publish Active File Bar -->
+      <form id="publish-feed-form" class="px-5 py-3 bg-ide-bg/70 border-b border-ide-border flex flex-col sm:flex-row gap-2 shrink-0">
+        <input id="feed-post-title" type="text" maxlength="100" required
+          placeholder="Title for your active file..."
+          class="flex-1 bg-ide-surface border border-ide-border rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500" />
+        <input id="feed-post-desc" type="text" maxlength="200"
+          placeholder="Short description (optional)"
+          class="flex-1 bg-ide-surface border border-ide-border rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500" />
+        <button type="submit"
+          class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shrink-0">
+          Post Active File
+        </button>
+      </form>
+
+      <!-- Feed List -->
+      <div id="feed-posts-container" class="flex-1 overflow-y-auto p-5 space-y-3 bg-ide-bg/40">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /*************************************************************************
+     * 1. STATE & DEFAULT WORKSPACE FILES
+     *************************************************************************/
+    const defaultFiles = {
+      'main.py': `# Welcome to CodeCircle! 🚀
+# Your browser-based Python IDE powered by Pyodide.
+# Click "Run" above or press Ctrl/Cmd + Enter to execute.
+
+from utils import greet
+
+print("=" * 40)
+print("   Welcome to CodeCircle IDE")
+print("=" * 40)
+
+user_name = "Developer"
+print(greet(user_name))
+
+# Quick list comprehension demo
+squares = [n ** 2 for n in range(1, 6)]
+print("Squares of 1..5:", squares)
+`,
+      'utils.py': `# Helper module imported by main.py
+
+def greet(name: str) -> str:
+    return f"Hello, {name}! Ready to build something awesome?"
+
+def add(a: float, b: float) -> float:
+    return a + b
+`
+    };
+
+    const snippets = {
+      fibonacci: `# Fibonacci Sequence Generator
+def fibonacci(n):
+    seq = [0, 1]
+    while len(seq) < n:
+        seq.append(seq[-1] + seq[-2])
+    return seq[:n]
+
+terms = 12
+print(f"First {terms} Fibonacci numbers:")
+print(fibonacci(terms))
+`,
+      calculator: `# Interactive Calculator (supports input())
+print("--- Simple Python Calculator ---")
+try:
+    a = float(input("Enter first number: "))
+    op = input("Enter operator (+, -, *, /): ").strip()
+    b = float(input("Enter second number: "))
+
+    if op == '+':
+        print(f"Result: {a} + {b} = {a + b}")
+    elif op == '-':
+        print(f"Result: {a} - {b} = {a - b}")
+    elif op == '*':
+        print(f"Result: {a} * {b} = {a * b}")
+    elif op == '/':
+        print("Result:", "Error (division by zero)" if b == 0 else f"{a} / {b} = {a / b}")
+    else:
+        print(f"Unknown operator: {op}")
+except Exception as e:
+    print("Invalid input:", e)
+`,
+      sorting: `# Data Sorting Demo
+students = [
+    {"name": "Aarav", "score": 88},
+    {"name": "Maya", "score": 95},
+    {"name": "Rohan", "score": 76},
+    {"name": "Zoya", "score": 92},
+]
+
+sorted_students = sorted(students, key=lambda s: s["score"], reverse=True)
+print("Leaderboard (High to Low):")
+for rank, student in enumerate(sorted_students, start=1):
+    print(f"  {rank}. {student['name']} — {student['score']} pts")
+`
+    };
+
+    let files = { ...defaultFiles };
+    let activeFile = 'main.py';
+    let pyodide = null;
+    let isRunning = false;
+
+    /*************************************************************************
+     * 2. DOM ELEMENTS
+     *************************************************************************/
+    const editor = document.getElementById('code-editor');
+    const lineNumbers = document.getElementById('line-numbers');
+    const cursorInfo = document.getElementById('cursor-info');
+    const fileListEl = document.getElementById('file-list');
+    const activeTabName = document.getElementById('active-tab-name');
+    const runBtn = document.getElementById('run-btn');
+    const runLabel = document.getElementById('run-label');
+    const consoleOutput = document.getElementById('console-output');
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+    const clearConsoleBtn = document.getElementById('clear-console-btn');
+    const consoleInput = document.getElementById('console-input');
+    const consoleSendBtn = document.getElementById('console-send-btn');
+
+    const uploadBtn = document.getElementById('upload-btn');
+    const fileUploadInput = document.getElementById('file-upload-input');
+    const downloadBtn = document.getElementById('download-btn');
+
+    const newFileBtn = document.getElementById('new-file-btn');
+    const newFileModal = document.getElementById('new-file-modal');
+    const newFileNameInput = document.getElementById('new-file-name-input');
+    const cancelNewFileBtn = document.getElementById('cancel-new-file');
+    const confirmNewFileBtn = document.getElementById('confirm-new-file');
+
+    const fileDropzone = document.getElementById('file-dropzone');
+    const renameFileModal = document.getElementById('rename-file-modal');
+    const renameOldNameEl = document.getElementById('rename-old-name');
+    const renameFileNameInput = document.getElementById('rename-file-name-input');
+    const cancelRenameFileBtn = document.getElementById('cancel-rename-file');
+    const confirmRenameFileBtn = document.getElementById('confirm-rename-file');
+    let fileBeingRenamed = null;
+
+    const shareBtn = document.getElementById('share-btn');
+    const shareModal = document.getElementById('share-modal');
+    const closeShareModalBtn = document.getElementById('close-share-modal');
+    const shareFilename = document.getElementById('share-filename');
+    const shareLinkInput = document.getElementById('share-link-input');
+    const copyShareLinkBtn = document.getElementById('copy-share-link-btn');
+
+    const sidebar = document.getElementById('sidebar');
+    const toggleSidebarBtn = document.getElementById('toggle-sidebar-btn');
+    const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+
+    /*************************************************************************
+     * 3. UI HELPERS (Line numbers, cursor position, console, status, toasts)
+     *************************************************************************/
+    function updateLineNumbers() {
+      const lines = editor.value.split('\n').length || 1;
+      lineNumbers.textContent = Array.from({ length: lines }, (_, i) => i + 1).join('\n');
+      lineNumbers.scrollTop = editor.scrollTop;
+    }
+
+    function updateCursorInfo() {
+      const textBeforeCursor = editor.value.substring(0, editor.selectionStart || 0);
+      const lines = textBeforeCursor.split('\n');
+      const line = lines.length;
+      const col = lines[lines.length - 1].length + 1;
+      cursorInfo.textContent = `Ln ${line}, Col ${col}`;
+    }
+
+    function appendConsole(message, type = 'stdout') {
+      const div = document.createElement('div');
+      div.className = 'whitespace-pre-wrap break-words leading-relaxed';
+      if (type === 'stderr') {
+        div.className += ' text-red-400';
+      } else if (type === 'system') {
+        div.className += ' text-slate-400 italic';
+      } else if (type === 'success') {
+        div.className += ' text-emerald-400 font-medium';
+      } else if (type === 'input') {
+        div.className += ' text-blue-300';
+      } else {
+        div.className += ' text-slate-100';
+      }
+      div.textContent = message;
+      consoleOutput.appendChild(div);
+      consoleOutput.scrollTop = consoleOutput.scrollHeight;
+    }
+
+    function setStatus(state, label) {
+      statusText.textContent = label;
+      statusDot.className = 'w-2 h-2 rounded-full';
+      if (state === 'ready') {
+        statusDot.classList.add('bg-emerald-400');
+      } else if (state === 'running' || state === 'loading') {
+        statusDot.classList.add('bg-amber-400', 'animate-status-pulse');
+      } else if (state === 'error') {
+        statusDot.classList.add('bg-red-400');
+      } else {
+        statusDot.classList.add('bg-slate-400');
+      }
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600/95 border-emerald-400/40 text-white',
+        error: 'bg-red-600/95 border-red-400/40 text-white',
+        info: 'bg-ide-surface/95 border-ide-border text-ide-text',
+      };
+      toast.className = `toast-enter pointer-events-auto px-3.5 py-2 rounded-lg border shadow-xl text-xs font-medium ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => toast.remove(), 250);
+      }, 2500);
+    }
+
+    /*************************************************************************
+     * 4. FILE EXPLORER & PYODIDE FS SYNC
+     *************************************************************************/
+    function syncFileToPyodide(name, content) {
+      if (!pyodide) return;
+      try {
+        pyodide.FS.writeFile(name, content, { encoding: 'utf8' });
+      } catch (err) {
+        console.warn('FS sync warning for', name, err);
+      }
+    }
+
+    function syncAllFilesToPyodide() {
+      if (!pyodide) return;
+      for (const [name, content] of Object.entries(files)) {
+        syncFileToPyodide(name, content);
+      }
+    }
+
+    function removeFileFromPyodide(name) {
+      if (!pyodide) return;
+      try {
+        pyodide.FS.unlink(name);
+      } catch (_) {
+        // File might not exist in FS yet
+      }
+    }
+
+    function renderFileList() {
+      fileListEl.innerHTML = '';
+      const filenames = Object.keys(files);
+      filenames.forEach((name) => {
+        const isActive = name === activeFile;
+        const li = document.createElement('li');
+        li.className = `group flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition text-xs font-mono ${
+          isActive
+            ? 'bg-ide-accent/20 text-blue-200 border border-blue-500/30'
+            : 'text-ide-muted hover:bg-ide-hover hover:text-white border border-transparent'
+        }`;
+
+        const left = document.createElement('div');
+        left.className = 'flex items-center gap-2 truncate flex-1';
+        left.innerHTML = `
+          <svg class="w-3.5 h-3.5 ${isActive ? 'text-yellow-400' : 'text-slate-400'} shrink-0" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2c-1.7 0-3 .7-3 2v2h6v1H7c-1.7 0-3 1.3-3 3v4c0 1.7 1.3 3 3 3h2v-2c0-1.7 1.3-3 3-3h4c1.1 0 2-.9 2-2V5c0-1.7-1.3-3-3-3h-3z"/>
+          </svg>
+          <span class="truncate">${name}</span>
+        `;
+        left.addEventListener('click', () => switchFile(name));
+
+        li.appendChild(left);
+
+        const actions = document.createElement('div');
+        actions.className = 'flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition ml-1 shrink-0';
+
+        // Rename button
+        const renameBtn = document.createElement('button');
+        renameBtn.title = `Rename ${name}`;
+        renameBtn.className = 'p-0.5 rounded hover:bg-blue-500/20 hover:text-blue-300 transition';
+        renameBtn.innerHTML = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2 2 0 112.828 2.828L11.828 15.828a2 2 0 01-1.414.586H8v-2.414a2 2 0 01.586-1.414z"/></svg>`;
+        renameBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openRenameModal(name);
+        });
+        actions.appendChild(renameBtn);
+
+        // Allow deleting any file as long as more than 1 file exists
+        if (filenames.length > 1) {
+          const delBtn = document.createElement('button');
+          delBtn.title = `Delete ${name}`;
+          delBtn.className = 'p-0.5 rounded hover:bg-red-500/20 hover:text-red-400 transition';
+          delBtn.innerHTML = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>`;
+          delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteFile(name);
+          });
+          actions.appendChild(delBtn);
+        }
+
+        li.appendChild(actions);
+        fileListEl.appendChild(li);
+      });
+    }
+
+    function switchFile(name) {
+      if (files[activeFile] !== undefined) {
+        files[activeFile] = editor.value;
+        syncFileToPyodide(activeFile, editor.value);
+      }
+      activeFile = name;
+      activeTabName.textContent = name;
+      editor.value = files[name] ?? '';
+      updateLineNumbers();
+      updateCursorInfo();
+      renderFileList();
+      closeMobileSidebar();
+    }
+
+    function deleteFile(name) {
+      delete files[name];
+      removeFileFromPyodide(name);
+      if (activeFile === name) {
+        activeFile = Object.keys(files)[0];
+        activeTabName.textContent = activeFile;
+        editor.value = files[activeFile];
+        updateLineNumbers();
+      }
+      renderFileList();
+      showToast(`Deleted ${name}`, 'info');
+    }
+
+    /*************************************************************************
+     * 5. EDITOR EVENTS (Tab indentation, scroll sync, Ctrl+Enter)
+     *************************************************************************/
+    editor.addEventListener('input', () => {
+      files[activeFile] = editor.value;
+      syncFileToPyodide(activeFile, editor.value);
+      updateLineNumbers();
+      updateCursorInfo();
+    });
+
+    editor.addEventListener('scroll', () => {
+      lineNumbers.scrollTop = editor.scrollTop;
+    });
+
+    editor.addEventListener('click', updateCursorInfo);
+    editor.addEventListener('keyup', updateCursorInfo);
+
+    editor.addEventListener('keydown', (e) => {
+      // Tab inserts 4 spaces
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value = editor.value.substring(0, start) + '    ' + editor.value.substring(end);
+        editor.selectionStart = editor.selectionEnd = start + 4;
+        files[activeFile] = editor.value;
+        updateLineNumbers();
+      }
+      // Ctrl+Enter / Cmd+Enter runs code
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        if (!runBtn.disabled) runPythonCode();
+      }
+    });
+
+    /*************************************************************************
+     * 6. PYODIDE INITIALIZATION & EXECUTION
+     *************************************************************************/
+    async function initPyodide() {
+      try {
+        setStatus('loading', 'Loading Python...');
+        pyodide = await loadPyodide({
+          stdout: (msg) => appendConsole(msg, 'stdout'),
+          stderr: (msg) => appendConsole(msg, 'stderr'),
+        });
+
+        // Provide a clean browser prompt-based input() handler
+        pyodide.globals.set('__js_input__', (promptText) => {
+          const val = window.prompt(promptText || 'Enter input:');
+          if (val === null) return '';
+          appendConsole(`${promptText || ''}${val}`, 'input');
+          return val;
+        });
+
+        await pyodide.runPythonAsync(`
+import builtins, importlib, sys
+builtins.input = lambda prompt="": __js_input__(str(prompt))
+if "." not in sys.path:
+    sys.path.insert(0, ".")
+`);
+
+        // Immediately sync all initial workspace files
+        syncAllFilesToPyodide();
+
+        consoleOutput.innerHTML = '';
+        appendConsole('Python 3 environment ready! Click Run ▶ to execute your code.', 'system');
+        setStatus('ready', 'Python Ready');
+        runBtn.disabled = false;
+        runLabel.textContent = 'Run';
+      } catch (err) {
+        setStatus('error', 'Load failed');
+        appendConsole(`Failed to load Pyodide: ${err.message}`, 'stderr');
+      }
+    }
+
+    async function runPythonCode() {
+      if (!pyodide || isRunning) return;
+      // Save latest editor text
+      files[activeFile] = editor.value;
+
+      isRunning = true;
+      runBtn.disabled = true;
+      runLabel.textContent = 'Running…';
+      setStatus('running', 'Running…');
+
+      appendConsole(`▶ Running ${activeFile}...`, 'system');
+      const startTime = performance.now();
+
+      try {
+        // Sync EVERY file in the workspace into Pyodide virtual filesystem
+        syncAllFilesToPyodide();
+
+        // Clear cached local modules so edits to imported .py files take effect immediately
+        const moduleNames = Object.keys(files)
+          .filter((f) => f.endsWith('.py'))
+          .map((f) => f.slice(0, -3));
+        pyodide.globals.set('__cc_modules__', moduleNames);
+        await pyodide.runPythonAsync(`
+import importlib, sys
+importlib.invalidate_caches()
+for _mod in list(__cc_modules__):
+    if _mod in sys.modules:
+        del sys.modules[_mod]
+`);
+
+        // Execute the currently active file cleanly
+        await pyodide.runPythonAsync(files[activeFile]);
+
+        const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
+        appendConsole(`✓ Finished in ${elapsed}s`, 'success');
+        setStatus('ready', 'Python Ready');
+
+        // Automatically save the executed program to the user's account (max 5)
+        await saveProgramToAccount(activeFile, files[activeFile]);
+      } catch (err) {
+        appendConsole(err.toString(), 'stderr');
+        setStatus('error', 'Error');
+      } finally {
+        isRunning = false;
+        runBtn.disabled = false;
+        runLabel.textContent = 'Run';
+      }
+    }
+
+    runBtn.addEventListener('click', runPythonCode);
+    clearConsoleBtn.addEventListener('click', () => {
+      consoleOutput.innerHTML = '';
+      appendConsole('Console cleared.', 'system');
+    });
+
+    /*************************************************************************
+     * 7. UPLOAD, DRAG-AND-DROP, EXPORT, NEW/RENAME FILE, SNIPPETS & SHARE
+     *************************************************************************/
+    function handleUploadedFiles(fileList) {
+      const uploaded = Array.from(fileList || []);
+      if (!uploaded.length) return;
+      uploaded.forEach((file) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const content = ev.target.result;
+          files[file.name] = content;
+          syncFileToPyodide(file.name, content);
+          switchFile(file.name);
+          showToast(`Uploaded ${file.name}`, 'success');
+        };
+        reader.readAsText(file);
+      });
+    }
+
+    // Upload .py files via button
+    uploadBtn.addEventListener('click', () => fileUploadInput.click());
+    fileUploadInput.addEventListener('change', (e) => {
+      handleUploadedFiles(e.target.files);
+      fileUploadInput.value = '';
+    });
+
+    // Drag-and-drop .py files into sidebar dropzone
+    ['dragenter', 'dragover'].forEach((evt) => {
+      fileDropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fileDropzone.classList.add('bg-blue-500/10', 'ring-1', 'ring-inset', 'ring-blue-400/60');
+      });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      fileDropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fileDropzone.classList.remove('bg-blue-500/10', 'ring-1', 'ring-inset', 'ring-blue-400/60');
+      });
+    });
+    fileDropzone.addEventListener('drop', (e) => {
+      if (e.dataTransfer && e.dataTransfer.files.length) {
+        handleUploadedFiles(e.dataTransfer.files);
+      }
+    });
+
+    // Download / Export active file
+    downloadBtn.addEventListener('click', () => {
+      files[activeFile] = editor.value;
+      const blob = new Blob([files[activeFile]], { type: 'text/x-python' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = activeFile;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${activeFile}`, 'success');
+    });
+
+    // New File modal
+    function openNewFileModal() {
+      newFileNameInput.value = '';
+      newFileModal.classList.remove('hidden');
+      setTimeout(() => newFileNameInput.focus(), 50);
+    }
+    function closeNewFileModal() {
+      newFileModal.classList.add('hidden');
+    }
+    function createNewFile() {
+      let name = newFileNameInput.value.trim();
+      if (!name) return;
+      if (!name.endsWith('.py')) name += '.py';
+      if (files[name] !== undefined) {
+        showToast(`${name} already exists`, 'error');
+        return;
+      }
+      const initialContent = `# ${name}\n\nprint("Hello from ${name}!")\n`;
+      files[name] = initialContent;
+      syncFileToPyodide(name, initialContent);
+      closeNewFileModal();
+      switchFile(name);
+      showToast(`Created ${name}`, 'success');
+    }
+
+    newFileBtn.addEventListener('click', openNewFileModal);
+    cancelNewFileBtn.addEventListener('click', closeNewFileModal);
+    confirmNewFileBtn.addEventListener('click', createNewFile);
+    newFileNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') createNewFile();
+      if (e.key === 'Escape') closeNewFileModal();
+    });
+
+    // Rename File modal
+    function openRenameModal(name) {
+      fileBeingRenamed = name;
+      renameOldNameEl.textContent = name;
+      renameFileNameInput.value = name;
+      renameFileModal.classList.remove('hidden');
+      setTimeout(() => {
+        renameFileNameInput.focus();
+        renameFileNameInput.select();
+      }, 50);
+    }
+    function closeRenameModal() {
+      renameFileModal.classList.add('hidden');
+      fileBeingRenamed = null;
+    }
+    function confirmRename() {
+      if (!fileBeingRenamed) return;
+      let newName = renameFileNameInput.value.trim();
+      if (!newName) return;
+      if (!newName.endsWith('.py')) newName += '.py';
+      if (newName === fileBeingRenamed) {
+        closeRenameModal();
+        return;
+      }
+      if (files[newName] !== undefined) {
+        showToast(`${newName} already exists`, 'error');
+        return;
+      }
+      const content = fileBeingRenamed === activeFile ? editor.value : files[fileBeingRenamed];
+      files[newName] = content;
+      delete files[fileBeingRenamed];
+      removeFileFromPyodide(fileBeingRenamed);
+      syncFileToPyodide(newName, content);
+      const oldName = fileBeingRenamed;
+      if (activeFile === oldName) {
+        activeFile = newName;
+        activeTabName.textContent = newName;
+      }
+      closeRenameModal();
+      renderFileList();
+      showToast(`Renamed ${oldName} → ${newName}`, 'success');
+    }
+    cancelRenameFileBtn.addEventListener('click', closeRenameModal);
+    confirmRenameFileBtn.addEventListener('click', confirmRename);
+    renameFileNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') confirmRename();
+      if (e.key === 'Escape') closeRenameModal();
+    });
+
+    // Quick Snippets
+    document.querySelectorAll('.snippet-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-snippet');
+        const code = snippets[key];
+        if (!code) return;
+        const fname = `${key}.py`;
+        files[fname] = code;
+        syncFileToPyodide(fname, code);
+        switchFile(fname);
+        showToast(`Loaded snippet: ${fname}`, 'info');
+      });
+    });
+
+    // Share Circle Modal
+    shareBtn.addEventListener('click', () => {
+      shareFilename.textContent = activeFile;
+      const slug = Math.random().toString(36).substring(2, 8);
+      shareLinkInput.value = `https://codecircle.dev/circle/${slug}/${encodeURIComponent(activeFile)}`;
+      shareModal.classList.remove('hidden');
+    });
+    closeShareModalBtn.addEventListener('click', () => shareModal.classList.add('hidden'));
+    copyShareLinkBtn.addEventListener('click', () => {
+      shareLinkInput.select();
+      document.execCommand('copy');
+      showToast('Share link copied to clipboard!', 'success');
+    });
+
+    // Community Feed Modal
+    const feedBtn = document.getElementById('feed-btn');
+    const feedModal = document.getElementById('feed-modal');
+    const closeFeedModalBtn = document.getElementById('close-feed-modal');
+    const feedPostsContainer = document.getElementById('feed-posts-container');
+    const publishFeedForm = document.getElementById('publish-feed-form');
+    const feedPostTitle = document.getElementById('feed-post-title');
+    const feedPostDesc = document.getElementById('feed-post-desc');
+
+    const defaultFeedPosts = [
+      {
+        id: 'demo-1',
+        author: 'aarav_dev',
+        filename: 'number_guess.py',
+        title: 'Mini Number Guessing Game',
+        description: 'A quick console game using Python random module.',
+        likes: 12,
+        code: `import random\n\nsecret = random.randint(1, 10)\nprint("Guess the number (1-10)!")\nguess = int(input("Your guess: "))\nif guess == secret:\n    print("🎉 You got it right!")\nelse:\n    print(f"Close! The number was {secret}.")\n`,
+      },
+      {
+        id: 'demo-2',
+        author: 'maya_codes',
+        filename: 'ascii_pyramid.py',
+        title: 'Star Pyramid Generator',
+        description: 'Prints a clean centered ASCII pyramid in the console.',
+        likes: 8,
+        code: `rows = 6\nfor i in range(1, rows + 1):\n    print(" " * (rows - i) + "* " * i)\n`,
+      },
+      {
+        id: 'demo-3',
+        author: 'rohan_py',
+        filename: 'word_counter.py',
+        title: 'Instant Word Frequency Counter',
+        description: 'Counts how many times each word appears in a sentence.',
+        likes: 15,
+        code: `text = "code circle is fun and code circle runs python"\nwords = text.lower().split()\ncounts = {}\nfor w in words:\n    counts[w] = counts.get(w, 0) + 1\nfor word, total in sorted(counts.items(), key=lambda x: -x[1]):\n    print(f"{word}: {total}")\n`,
+      },
+    ];
+
+    function renderFeedPosts(posts) {
+      feedPostsContainer.innerHTML = '';
+      if (!posts.length) {
+        feedPostsContainer.innerHTML = '<div class="text-center text-xs text-slate-500 py-8">No shared projects yet. Be the first to post!</div>';
+        return;
+      }
+      posts.forEach((post) => {
+        const card = document.createElement('article');
+        card.className = 'bg-ide-surface border border-ide-border rounded-xl p-4 space-y-2.5';
+        const preview = (post.code || '').split('\n').slice(0, 6).join('\n');
+
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h4 class="text-sm font-semibold text-white truncate"></h4>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-ide-bg border border-ide-border text-blue-300"></span>
+              </div>
+              <p class="text-[11px] text-ide-muted mt-0.5"></p>
+            </div>
+            <span class="text-[11px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full shrink-0"></span>
+          </div>
+          <pre class="bg-[#0A0F1A] border border-ide-border/80 rounded-lg p-3 text-[11px] font-mono text-slate-200 overflow-x-auto max-h-36"></pre>
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button type="button" class="like-btn flex items-center gap-1 px-2.5 py-1 rounded-lg bg-ide-bg hover:bg-pink-500/20 border border-ide-border text-xs text-pink-300 transition">
+              <span>♥</span><span class="like-count">${post.likes || 0}</span>
+            </button>
+            <button type="button" class="open-btn px-3 py-1 rounded-lg bg-ide-accent hover:bg-ide-accentHover text-white text-xs font-medium transition">
+              Open in Editor
+            </button>
+          </div>
+        `;
+        card.querySelector('h4').textContent = post.title || post.filename;
+        card.querySelector('span.font-mono').textContent = post.filename;
+        card.querySelector('p').textContent = post.description || 'Shared Python project';
+        card.querySelector('span.text-emerald-300').textContent = `@${post.author || 'coder'}`;
+        card.querySelector('pre').textContent = preview;
+
+        card.querySelector('.like-btn').addEventListener('click', async () => {
+          const countEl = card.querySelector('.like-count');
+          countEl.textContent = String((parseInt(countEl.textContent, 10) || 0) + 1);
+          try {
+            if (String(post.id).startsWith('demo-') || String(post.id).startsWith('local-')) throw new Error('local');
+            await fetch(`${API_BASE}/feed/${post.id}/like`, { method: 'POST' });
+          } catch (_) {
+            const localPosts = JSON.parse(localStorage.getItem('codecircle_feed') || JSON.stringify(defaultFeedPosts));
+            const target = localPosts.find((p) => p.id === post.id);
+            if (target) target.likes = (target.likes || 0) + 1;
+            localStorage.setItem('codecircle_feed', JSON.stringify(localPosts));
+          }
+        });
+
+        card.querySelector('.open-btn').addEventListener('click', () => {
+          const fname = post.filename || 'shared_project.py';
+          files[fname] = post.code || '';
+          syncFileToPyodide(fname, files[fname]);
+          switchFile(fname);
+          feedModal.classList.add('hidden');
+          showToast(`Opened ${fname} from @${post.author || 'community'}`, 'success');
+        });
+
+        feedPostsContainer.appendChild(card);
+      });
+    }
+
+    async function loadFeed() {
+      try {
+        const res = await fetch(`${API_BASE}/feed`);
+        if (!res.ok) throw new Error('feed offline');
+        const data = await res.json();
+        renderFeedPosts(data.posts || []);
+      } catch (_) {
+        const localPosts = JSON.parse(localStorage.getItem('codecircle_feed') || 'null') || defaultFeedPosts;
+        renderFeedPosts(localPosts);
+      }
+    }
+
+    feedBtn.addEventListener('click', () => {
+      feedModal.classList.remove('hidden');
+      loadFeed();
+    });
+    closeFeedModalBtn.addEventListener('click', () => feedModal.classList.add('hidden'));
+
+    publishFeedForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      files[activeFile] = editor.value;
+      const title = feedPostTitle.value.trim() || activeFile;
+      const description = feedPostDesc.value.trim();
+      const author = currentUser?.username || currentUser?.email || 'coder';
+      const payload = {
+        user_id: currentUser?.id,
+        filename: activeFile,
+        title,
+        description,
+        code: files[activeFile],
+      };
+
+      try {
+        if (!currentUser?.id) throw new Error('demo');
+        const res = await fetch(`${API_BASE}/feed`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('publish failed');
+        showToast('Published to Community Feed!', 'success');
+      } catch (_) {
+        const localPosts = JSON.parse(localStorage.getItem('codecircle_feed') || 'null') || [...defaultFeedPosts];
+        localPosts.unshift({
+          id: `local-${Date.now()}`,
+          author,
+          filename: activeFile,
+          title,
+          description,
+          likes: 0,
+          code: files[activeFile],
+        });
+        localStorage.setItem('codecircle_feed', JSON.stringify(localPosts));
+        showToast('Posted to Community Feed (demo mode)', 'success');
+      }
+      feedPostTitle.value = '';
+      feedPostDesc.value = '';
+      loadFeed();
+    });
+    // Mobile Sidebar Toggle
+    function closeMobileSidebar() {
+      sidebar.classList.add('-translate-x-full');
+      sidebarBackdrop.classList.add('hidden');
+    }
+    toggleSidebarBtn.addEventListener('click', () => {
+      const isClosed = sidebar.classList.contains('-translate-x-full');
+      if (isClosed) {
+        sidebar.classList.remove('-translate-x-full');
+        sidebarBackdrop.classList.remove('hidden');
+      } else {
+        closeMobileSidebar();
+      }
+    });
+    sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+
+    /*************************************************************************
+     * 8. BOOTSTRAP APP
+     *************************************************************************/
+    const API_BASE = 'http://localhost:5000/api';
+    const authOverlay = document.getElementById('auth-overlay');
+    const authTabLogin = document.getElementById('auth-tab-login');
+    const authTabRegister = document.getElementById('auth-tab-register');
+    const authUsernameGroup = document.getElementById('auth-username-group');
+    const authUsernameInput = document.getElementById('auth-username');
+    const authEmailInput = document.getElementById('auth-email');
+    const authPasswordInput = document.getElementById('auth-password');
+    const authSubmitBtn = document.getElementById('auth-submit-btn');
+    const authForm = document.getElementById('auth-form');
+    const authMessage = document.getElementById('auth-message');
+    const userMenu = document.getElementById('user-menu');
+    const userDisplayName = document.getElementById('user-display-name');
+    const logoutBtn = document.getElementById('logout-btn');
+    let authMode = 'login';
+    let ideInitialized = false;
+    let currentUser = null;
+    const MAX_SAVED_PROGRAMS = 5;
+    const savedProgramsList = document.getElementById('saved-programs-list');
+    const savedCountBadge = document.getElementById('saved-count-badge');
+
+    function getLocalProgramsKey(user) {
+      return `codecircle_programs_${user?.email || 'guest'}`;
+    }
+
+    function renderSavedPrograms(programs = []) {
+      savedCountBadge.textContent = `${programs.length}/${MAX_SAVED_PROGRAMS}`;
+      savedProgramsList.innerHTML = '';
+      if (!programs.length) {
+        savedProgramsList.innerHTML = '<li class="text-[11px] text-slate-500 italic">Run a file to save it here.</li>';
+        return;
+      }
+      programs.forEach((prog) => {
+        const li = document.createElement('li');
+        li.className = 'group flex items-center justify-between px-2 py-1 rounded-md bg-ide-bg hover:bg-ide-hover border border-ide-border/60 text-[11px] font-mono text-ide-text cursor-pointer transition';
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'truncate flex-1';
+        nameSpan.textContent = prog.filename;
+        nameSpan.addEventListener('click', () => {
+          files[prog.filename] = prog.code;
+          syncFileToPyodide(prog.filename, prog.code);
+          switchFile(prog.filename);
+          showToast(`Loaded ${prog.filename}`, 'info');
+        });
+        const delBtn = document.createElement('button');
+        delBtn.title = `Remove ${prog.filename}`;
+        delBtn.className = 'ml-1 p-0.5 rounded hover:bg-red-500/20 hover:text-red-400 text-slate-400 opacity-0 group-hover:opacity-100 transition';
+        delBtn.textContent = '✕';
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          deleteSavedProgram(prog.filename);
+        });
+        li.appendChild(nameSpan);
+        li.appendChild(delBtn);
+        savedProgramsList.appendChild(li);
+      });
+    }
+
+    async function loadSavedPrograms() {
+      if (!currentUser) return;
+      try {
+        if (!currentUser.id) throw new Error('demo');
+        const res = await fetch(`${API_BASE}/programs/${currentUser.id}`);
+        if (!res.ok) throw new Error('fetch failed');
+        const data = await res.json();
+        renderSavedPrograms(data.programs || []);
+      } catch (_) {
+        const local = JSON.parse(localStorage.getItem(getLocalProgramsKey(currentUser)) || '[]');
+        renderSavedPrograms(local);
+      }
+    }
+
+    async function saveProgramToAccount(filename, code) {
+      if (!currentUser) return;
+      try {
+        if (!currentUser.id) throw new Error('demo');
+        const res = await fetch(`${API_BASE}/programs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: currentUser.id, filename, code }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || 'Could not save program', 'error');
+          return;
+        }
+        await loadSavedPrograms();
+        showToast(`Saved ${filename} to your account`, 'success');
+      } catch (_) {
+        const key = getLocalProgramsKey(currentUser);
+        const local = JSON.parse(localStorage.getItem(key) || '[]');
+        const idx = local.findIndex((p) => p.filename === filename);
+        if (idx >= 0) {
+          local[idx].code = code;
+        } else {
+          if (local.length >= MAX_SAVED_PROGRAMS) {
+            showToast(`Save limit reached (${MAX_SAVED_PROGRAMS}/5). Delete a saved program first.`, 'error');
+            return;
+          }
+          local.unshift({ filename, code });
+        }
+        localStorage.setItem(key, JSON.stringify(local));
+        renderSavedPrograms(local);
+        showToast(`Saved ${filename} (${local.length}/${MAX_SAVED_PROGRAMS})`, 'success');
+      }
+    }
+
+    async function deleteSavedProgram(filename) {
+      if (!currentUser) return;
+      try {
+        if (!currentUser.id) throw new Error('demo');
+        await fetch(`${API_BASE}/programs/${currentUser.id}/${encodeURIComponent(filename)}`, {
+          method: 'DELETE',
+        });
+        await loadSavedPrograms();
+      } catch (_) {
+        const key = getLocalProgramsKey(currentUser);
+        const local = JSON.parse(localStorage.getItem(key) || '[]').filter((p) => p.filename !== filename);
+        localStorage.setItem(key, JSON.stringify(local));
+        renderSavedPrograms(local);
+      }
+      showToast(`Removed ${filename} from saved programs`, 'info');
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      authMessage.classList.add('hidden');
+      if (mode === 'login') {
+        authTabLogin.className = 'py-1.5 rounded-md text-xs font-semibold transition bg-ide-accent text-white shadow';
+        authTabRegister.className = 'py-1.5 rounded-md text-xs font-semibold transition text-ide-muted hover:text-white';
+        authUsernameGroup.classList.add('hidden');
+        authUsernameInput.required = false;
+        authSubmitBtn.textContent = 'Log In to CodeCircle';
+      } else {
+        authTabRegister.className = 'py-1.5 rounded-md text-xs font-semibold transition bg-ide-accent text-white shadow';
+        authTabLogin.className = 'py-1.5 rounded-md text-xs font-semibold transition text-ide-muted hover:text-white';
+        authUsernameGroup.classList.remove('hidden');
+        authUsernameInput.required = true;
+        authSubmitBtn.textContent = 'Create Account';
+      }
+    }
+
+    authTabLogin.addEventListener('click', () => setAuthMode('login'));
+    authTabRegister.addEventListener('click', () => setAuthMode('register'));
+
+    function enterWorkspace(user) {
+      currentUser = user;
+      localStorage.setItem('codecircle_session', JSON.stringify(user));
+      authOverlay.classList.add('hidden');
+      userMenu.classList.remove('hidden');
+      userMenu.classList.add('flex');
+      userDisplayName.textContent = user.username || user.email;
+      if (!ideInitialized) {
+        ideInitialized = true;
+        switchFile('main.py');
+        initPyodide();
+      }
+      loadSavedPrograms();
+      showToast(`Welcome, ${user.username || user.email}!`, 'success');
+    }
+
+    logoutBtn.addEventListener('click', () => {
+      currentUser = null;
+      localStorage.removeItem('codecircle_session');
+      userMenu.classList.add('hidden');
+      userMenu.classList.remove('flex');
+      authPasswordInput.value = '';
+      authOverlay.classList.remove('hidden');
+      showToast('Logged out successfully', 'info');
+    });
+
+    authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = authEmailInput.value.trim().toLowerCase();
+      const password = authPasswordInput.value;
+      const username = authUsernameInput.value.trim();
+
+      authSubmitBtn.disabled = true;
+      const originalText = authSubmitBtn.textContent;
+      authSubmitBtn.textContent = 'Please wait…';
+
+      try {
+        // Attempt real MySQL backend authentication
+        const endpoint = authMode === 'login' ? '/login' : '/register';
+        const res = await fetch(`${API_BASE}${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, email, password }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthMessage(data.error || 'Authentication failed.', true);
+          return;
+        }
+        enterWorkspace(data.user);
+      } catch (_) {
+        // Fallback to local preview storage if backend.py is not running
+        const localUsers = JSON.parse(localStorage.getItem('codecircle_users') || '{}');
+        if (authMode === 'register') {
+          if (localUsers[email]) {
+            showAuthMessage('An account with this email already exists (demo mode).', true);
+            return;
+          }
+          localUsers[email] = { username: username || email.split('@')[0], email, password };
+          localStorage.setItem('codecircle_users', JSON.stringify(localUsers));
+          enterWorkspace({ username: localUsers[email].username, email });
+        } else {
+          const existing = localUsers[email];
+          if (!existing || existing.password !== password) {
+            showAuthMessage('MySQL backend offline — please Sign Up first to test in demo mode.', true);
+            return;
+          }
+          enterWorkspace({ username: existing.username, email });
+        }
+      } finally {
+        authSubmitBtn.disabled = false;
+        authSubmitBtn.textContent = originalText;
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const saved = localStorage.getItem('codecircle_session');
+      if (saved) {
+        try {
+          enterWorkspace(JSON.parse(saved));
+          return;
+        } catch (_) {
+          localStorage.removeItem('codecircle_session');
+        }
+      }
+      setAuthMode('login');
+    });
+  </script>
+</body>
+</html>
